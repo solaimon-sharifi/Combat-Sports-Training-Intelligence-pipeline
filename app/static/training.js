@@ -76,16 +76,28 @@ function emptyNote(box, text) {
   box.replaceChildren(el("p", "hint empty", text));
 }
 
+/* Review mode has two sections: the feedback page ("film") and the training dashboard ("training"). */
 function showView(name) {
   const training = name === "training";
   $("trainingView").hidden = !training;
   document.querySelector("main.layout").hidden = training;
-  $("viewFilm").setAttribute("aria-pressed", String(!training));
-  $("viewTraining").setAttribute("aria-pressed", String(training));
+  $("tabFeedback").setAttribute("aria-pressed", String(!training));
+  $("tabTraining").setAttribute("aria-pressed", String(training));
   if (training) {
     ensureFilterOptions();
     refreshTraining();
   }
+}
+
+/* Top-level modes: "review" (footage feedback and training history) or "live" (on-device body tracking).
+   Leaving live mode always stops the camera. */
+function showMode(name) {
+  const live = name === "live";
+  $("reviewMode").hidden = live;
+  $("liveMode").hidden = !live;
+  $("modeReview").setAttribute("aria-pressed", String(!live));
+  $("modeLive").setAttribute("aria-pressed", String(live));
+  window.LiveTracking.showLive(live);
 }
 
 function ensureFilterOptions() {
@@ -615,8 +627,10 @@ function renderHistory(result) {
 
 /* ---------- events ---------- */
 
-$("viewFilm").addEventListener("click", () => showView("film"));
-$("viewTraining").addEventListener("click", () => showView("training"));
+$("modeReview").addEventListener("click", () => showMode("review"));
+$("modeLive").addEventListener("click", () => showMode("live"));
+$("tabFeedback").addEventListener("click", () => showView("film"));
+$("tabTraining").addEventListener("click", () => showView("training"));
 $("trainingFilters").addEventListener("submit", (event) => {
   event.preventDefault();
   trainingState.page = 1;

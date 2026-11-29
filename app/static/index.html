@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="player.css">
 <link rel="stylesheet" href="workspace.css">
 <link rel="stylesheet" href="training.css">
+<link rel="stylesheet" href="live.css">
 </head>
 <body>
 
@@ -42,9 +43,9 @@
     </div>
   </div>
   <div class="topbar-right">
-    <nav class="views" aria-label="Views">
-      <button id="viewFilm" class="view-tab" type="button" aria-pressed="true">Film room</button>
-      <button id="viewTraining" class="view-tab" type="button" aria-pressed="false">Training</button>
+    <nav class="views" aria-label="Modes">
+      <button id="modeReview" class="view-tab" type="button" aria-pressed="true">Review</button>
+      <button id="modeLive" class="view-tab" type="button" aria-pressed="false">Live tracking</button>
     </nav>
     <span id="statusPill" class="pill" data-state="idle" role="status">
       <span class="pill-dot" aria-hidden="true"></span>
@@ -53,6 +54,12 @@
     <button id="logoutButton" class="btn btn-ghost btn-sm" type="button">Log out</button>
   </div>
 </header>
+
+<div id="reviewMode">
+<nav class="views subviews" aria-label="Review sections">
+  <button id="tabFeedback" class="view-tab" type="button" aria-pressed="true">Feedback</button>
+  <button id="tabTraining" class="view-tab" type="button" aria-pressed="false">Training</button>
+</nav>
 
 <main class="layout">
   <section class="capture" aria-label="Capture">
@@ -335,6 +342,52 @@
   </div>
 </div>
 </div>
+<div id="liveMode" class="live" hidden>
+  <section class="card live-card" aria-labelledby="liveTitle">
+    <div class="card-head live-head">
+      <div>
+        <p class="eyebrow">Live tracking</p>
+        <h2 id="liveTitle">At-home training</h2>
+        <p class="hint">Runs on this device. Frames are not uploaded, sent to the server or saved.</p>
+      </div>
+      <div class="exercise-choice" role="group" aria-label="Exercise">
+        <button class="mode" type="button" data-exercise="squat" aria-pressed="true">Squat</button>
+        <button class="mode" type="button" data-exercise="pushup" aria-pressed="false">Push-up</button>
+      </div>
+    </div>
+
+    <div class="live-stage">
+      <video id="trackVideo" playsinline muted aria-label="Camera preview"></video>
+      <canvas id="trackCanvas" aria-hidden="true"></canvas>
+    </div>
+    <p id="trackStatus" class="track-status" role="status">Start the camera to begin.</p>
+
+    <div class="live-controls">
+      <button id="trackStart" class="btn" type="button">Start tracking</button>
+      <button id="trackStop" class="btn btn-ghost" type="button" disabled>Stop</button>
+      <button id="trackReset" class="btn btn-ghost" type="button">Reset count</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="nowTitle">
+    <h2 id="nowTitle">Now</h2>
+    <dl class="live-stats">
+      <div><dt>Repetitions</dt><dd id="trackReps">0</dd></div>
+      <div><dt>Phase</dt><dd id="trackPhase">—</dd></div>
+      <div><dt><span id="trackJointLabel">Knee angle</span></dt><dd id="trackAngle">—</dd></div>
+      <div><dt>Time</dt><dd id="trackTime">0:00</dd></div>
+    </dl>
+    <p id="trackNote" class="track-note" aria-live="polite"></p>
+  </section>
+
+  <section class="card" aria-labelledby="sessionTitle">
+    <h2 id="sessionTitle">Session notes</h2>
+    <div id="trackSummary" class="stack"></div>
+  </section>
+
+  <p class="hint live-disclaimer">Tracking estimates joint angles from one camera in two dimensions. It cannot see depth, load or how you feel. Stop if anything hurts. This is training feedback, not medical advice.</p>
+</div>
+</div>
 <dialog id="confirmDialog" class="dialog" aria-labelledby="confirmTitle">
   <form id="confirmForm" method="dialog" class="dialog-form">
     <h2 id="confirmTitle">Confirm</h2>
@@ -351,5 +404,7 @@
 </dialog>
 <script src="app.js"></script>
 <script src="training.js"></script>
+<script src="tracking.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

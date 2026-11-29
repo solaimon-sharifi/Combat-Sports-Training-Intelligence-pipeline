@@ -272,7 +272,7 @@ decoder reads uploaded files with OpenCV, so only log in from devices you trust.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                       # 303 tests, no network, mocked Claude (real-file checks run when paths are set)
+python -m pytest                       # 307 tests, no network, mocked Claude (real-file checks run when paths are set)
 RUN_LIVE_API=1 python -m pytest tests/test_live_api.py -s   # one real API call
 ```
 
@@ -342,6 +342,21 @@ an HTTPS tunnel, or deploy it behind HTTPS. If you deploy it publicly, set
 `APP_TOKEN` so strangers can't spend your API credits. The rate limiter keys on
 the client IP, which behind a tunnel is the tunnel's address, so it becomes a
 shared limit for everyone using that tunnel.
+
+### Two modes: Review and Live tracking
+
+The app has two top-level modes.
+
+- **Review** gives feedback on footage. Upload a clip, or use the live camera capture inside Review to get AI coaching notes from sampled frames. The **Feedback** and **Training** tabs under Review hold the reports and the training dashboard below.
+- **Live tracking** is for training at home. It runs on this device: the camera feeds an on-device pose model, a skeleton is drawn over the preview, and repetitions are counted for squats and push-ups. Frames are not uploaded, sent to the server or saved. The pose library (MediaPipe Pose, pinned to version 0.5.1675469404) is downloaded from jsdelivr the first time you start.
+
+Live tracking limits:
+
+- It works on two-dimensional joint angles from one camera. It cannot see depth, load, balance or how a movement feels, and it can misread a body that is partly out of view or poorly lit.
+- Repetition counts and form notes are estimates. The notes say what may be happening, not what is. Stop if anything hurts. This is training feedback, not medical advice.
+- The camera needs HTTPS or localhost. On a phone, open the app over HTTPS.
+- Only squats and push-ups are supported. Live tracking sessions are not saved to history.
+- The synthetic checks in `tests/browser/tracking_checks.js` cover the counting and note rules. They do not test the pose model on a real person. Test it on your own device before relying on it.
 
 ### Training analytics
 

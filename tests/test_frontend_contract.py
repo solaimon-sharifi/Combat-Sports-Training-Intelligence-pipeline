@@ -50,12 +50,46 @@ def test_training_script_never_writes_markup_from_strings():
     assert "outerHTML" not in training
 
 
-def test_both_views_are_wired_into_the_page():
+def test_both_modes_and_review_sections_are_wired_into_the_page():
     html = read("index.html")
     assert 'id="trainingView"' in html
     assert 'src="training.js"' in html
     assert 'href="training.css"' in html
-    assert 'id="viewFilm"' in html and 'id="viewTraining"' in html
+    for element in ("modeReview", "modeLive", "tabFeedback", "tabTraining", "reviewMode", "liveMode"):
+        assert f'id="{element}"' in html, element
+
+
+def test_every_element_id_the_live_scripts_read_exists_in_the_page():
+    html = read("index.html")
+    used = set()
+    for name in ("live.js", "tracking.js", "training.js"):
+        used |= set(re.findall(r'getElementById\("([^"]+)"\)', read(name)))
+        used |= ids_used(read(name))
+    missing = sorted(used - element_ids(html))
+    assert missing == []
+
+
+def test_live_mode_never_sends_or_stores_frames():
+    """Privacy: the at-home tracker must work without the server. Nothing it does may leave the page."""
+    forbidden = ["fetch(", "XMLHttpRequest", "sendBeacon", "localStorage", "sessionStorage", "indexedDB",
+                 "/api/", "WebSocket", "document.cookie"]
+    for name in ("live.js", "tracking.js"):
+        source = read(name)
+        for token in forbidden:
+            assert token not in source, f"{name} contains {token}"
+
+
+def test_pose_library_is_pinned_to_a_published_version():
+    live = read("live.js")
+    assert "https://cdn.jsdelivr.net/npm/@mediapipe/pose@" in live
+    assert re.search(r'POSE_VERSION = "\d+\.\d+\.\d+"', live), "pin an exact version"
+    assert "latest" not in live
+
+
+def test_live_scripts_load_after_the_logic_they_depend_on():
+    html = read("index.html")
+    assert html.index('src="tracking.js"') < html.index('src="live.js"')
+    assert html.index('src="app.js"') < html.index('src="training.js"') < html.index('src="live.js"')
 
 
 def test_training_script_loads_after_the_film_script():
@@ -104,3 +138,4 @@ def test_training_controls_have_specific_accessible_names():
 
 def test_training_error_message_is_styled_as_an_error():
     assert '#trainingStatus[data-state="error"]' in read("training.css")
+
