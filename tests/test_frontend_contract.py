@@ -62,7 +62,7 @@ def test_both_modes_and_review_sections_are_wired_into_the_page():
 def test_every_element_id_the_live_scripts_read_exists_in_the_page():
     html = read("index.html")
     used = set()
-    for name in ("live.js", "tracking.js", "training.js"):
+    for name in ("live.js", "tracking.js", "training.js", "sports.js"):
         used |= set(re.findall(r'getElementById\("([^"]+)"\)', read(name)))
         used |= ids_used(read(name))
     missing = sorted(used - element_ids(html))
@@ -139,3 +139,19 @@ def test_training_controls_have_specific_accessible_names():
 def test_training_error_message_is_styled_as_an_error():
     assert '#trainingStatus[data-state="error"]' in read("training.css")
 
+
+def test_no_two_scripts_define_the_same_global_function():
+    """Classic scripts share one global scope. A repeated top-level function name silently replaces the first
+    definition. Regression: training.js's loadHistory replaced app.js's, so the Feedback history stopped loading."""
+    names = {}
+    for path in sorted(STATIC.glob("*.js")):
+        for name in re.findall(r"^(?:async )?function (\w+)\(", path.read_text(encoding="utf-8"), re.M):
+            names.setdefault(name, []).append(path.name)
+    clashes = {name: files for name, files in names.items() if len(files) > 1}
+    assert clashes == {}
+
+
+def test_all_sports_count_includes_reports_without_a_sport():
+    """Regression: 'All sports' summed only the six sport tabs and left out older reports with no sport."""
+    server = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+    assert "total_sessions=total" in server

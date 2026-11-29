@@ -528,6 +528,14 @@ def filter_args():
     return {"discipline": discipline, "start": start, "end": end}
 
 
+@app.get("/api/sports")
+def sports_list():
+    with closing(db()) as conn:
+        storage.purge_expired(conn)
+        total = conn.execute("SELECT COUNT(*) FROM film_reviews").fetchone()[0]
+        return jsonify(sports=analytics.sport_summary(conn), total_sessions=total)
+
+
 @app.get("/api/analytics/dashboard")
 def analytics_dashboard():
     try:

@@ -272,7 +272,7 @@ decoder reads uploaded files with OpenCV, so only log in from devices you trust.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                       # 307 tests, no network, mocked Claude (real-file checks run when paths are set)
+python -m pytest                       # 328 tests, no network, mocked Claude (real-file checks run when paths are set)
 RUN_LIVE_API=1 python -m pytest tests/test_live_api.py -s   # one real API call
 ```
 
@@ -342,6 +342,24 @@ an HTTPS tunnel, or deploy it behind HTTPS. If you deploy it publicly, set
 `APP_TOKEN` so strangers can't spend your API credits. The rate limiter keys on
 the client IP, which behind a tunnel is the tunnel's address, so it becomes a
 shared limit for everyone using that tunnel.
+
+### Martial arts tabs (Phase 2, started)
+
+Under Review, six sport tabs (MMA, Boxing, Muay Thai, Kickboxing, BJJ, Wrestling) sit above the feedback. Choosing a sport prefills the next upload's sport and filters the Training view. Each tab shows how many saved reports exist for that sport, counted from stored reports only. "All sports" counts every saved report, including older ones with no sport.
+
+Wrestling was added in this phase. Its technique areas and coaching text were drafted from general wrestling technique and **have not been reviewed by a qualified wrestling coach**. Its feedback should not be presented as coaching until that review is done. Each sport's focus and avoid text has the same limitation.
+
+Not yet built: per-sport drills, terminology, training modes and combination libraries; athlete profiles (they need the multi-user decision in `docs/AUDIT_AND_ROADMAP.md`).
+
+### Development progress
+
+- Phase 1 (audit): done. See `docs/AUDIT_AND_ROADMAP.md` for the assessment, risks, roadmap and what the brief's scope would cost.
+- Phase 2 (core application): partly done. Sport tabs, Wrestling, and a per-sport count are in. Athlete profiles and per-sport drill libraries are not.
+- Phase 3 (AI film review): existing structured review, frame references and sport-specific prompts. Motion-aware sampling is not built.
+- Phase 4 (live camera and pose): squat and push-up counting on device, with a skeleton overlay. Calibration checks are not built, and the camera path has not been tested on a real person.
+- Phase B (multi-user foundation): design in `docs/MULTI_USER_DESIGN.md`. The database is still single-owner
+  until the migration described there is applied. Do not open the app to a second account before then.
+- Phases 5 to 11: not started.
 
 ### Two modes: Review and Live tracking
 

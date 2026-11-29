@@ -1141,6 +1141,7 @@ async function loadHistory() {
       details.append(summary, body);
       box.append(details);
     }
+    if (window.Sports) Sports.refresh();
   } catch (err) {
     showNotice(err.message);
   }

@@ -53,6 +53,7 @@ AREA_FOR = {
     "muay_thai": "clinch_positioning",
     "mma": "takedown_defense",
     "bjj": "guard_retention",
+    "wrestling": "level_changes",
 }
 
 

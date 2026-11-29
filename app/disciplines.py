@@ -177,6 +177,36 @@ DISCIPLINES = {
             "that happened between frames."
         ),
     },
+    "wrestling": {
+        # Content below is drafted from general wrestling technique and has NOT been reviewed by a coach.
+        # Do not present wrestling feedback as coaching until a qualified wrestling coach has reviewed it.
+        "label": "Wrestling",
+        "cue_focus": "stance, level change, penetration step, or sprawl",
+        "areas": {
+            "stance_control": "Stance and posture",
+            "level_changes": "Level changes and penetration steps",
+            "sprawls": "Sprawls and takedown defense",
+            "takedowns": "Takedown finishes",
+            "positioning": "Positioning and control",
+            "movement": "Movement and footwork",
+        },
+        "focus": (
+            "Assess the stance (feet about shoulder width or wider, knees bent, hips low, head up, hands ready "
+            "in front of the body), level changes (the drop comes from bending the knees and hips, with the back "
+            "kept straight), penetration steps (the lead foot steps deep toward the opponent, with the trail leg "
+            "following), sprawls (hips driven back and down with the legs extended behind), takedown finishes "
+            "and control of the hips or head when they are visible, positioning (chest and hips in contact with "
+            "the opponent, weight over the feet), and movement (steps that keep the feet apart and the balance "
+            "over them). Common visible problems: bending at the waist instead of the knees, standing tall "
+            "before a shot, the hips too high to sprawl, feet too close together, and the head dropping below "
+            "the hips with no control."
+        ),
+        "avoid": (
+            "Whether a takedown succeeded or was scored, and any judgement of match outcome. Shot speed, power, "
+            "or explosiveness, which a camera cannot measure reliably. The opponent's intention. Anything that "
+            "happened between frames."
+        ),
+    },
 }
 
 CATEGORIES = [
@@ -193,6 +223,8 @@ CATEGORIES = [
     "Submission defence",
     "Takedown defence",
     "Cage and positioning",
+    "Level changes and penetration",
+    "Takedowns",
 ]
 
 CATEGORY_BY_AREA = {
@@ -226,6 +258,12 @@ CATEGORY_BY_AREA = {
     ("bjj", "transitions"): "Transitions",
     ("bjj", "submissions"): "Submission defence",
     ("bjj", "defensive_positioning"): "Grappling control",
+    ("wrestling", "stance_control"): "Stance and guard",
+    ("wrestling", "level_changes"): "Level changes and penetration",
+    ("wrestling", "sprawls"): "Takedown defence",
+    ("wrestling", "takedowns"): "Takedowns",
+    ("wrestling", "positioning"): "Grappling control",
+    ("wrestling", "movement"): "Footwork and distance",
 }
 
 LEGACY_CATEGORY_BY_AREA = {

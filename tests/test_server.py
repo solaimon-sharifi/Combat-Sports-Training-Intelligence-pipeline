@@ -47,7 +47,7 @@ def test_review_without_a_discipline_is_rejected(server, frame):
 
 
 def test_review_with_an_unknown_discipline_is_rejected(server, frame):
-    response = server.app.test_client().post("/api/review", json=review_body(frame, discipline="wrestling"))
+    response = server.app.test_client().post("/api/review", json=review_body(frame, discipline="kendo"))
     assert response.status_code == 400
 
 

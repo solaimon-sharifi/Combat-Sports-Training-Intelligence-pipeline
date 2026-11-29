@@ -726,3 +726,30 @@ def history(conn, owner, filters, limit=25, offset=0):
         for row in rows
     ]
     return {"total": total, "items": items}
+
+
+def sport_summary(conn):
+    """One entry per sport tab: saved sessions, last session day, and categories detected across multiple sessions.
+    Counts come only from saved reports. A sport with no reports shows zero, never an estimate."""
+    counts = {
+        row[0]: (row[1], row[2])
+        for row in conn.execute(
+            "SELECT r.discipline, COUNT(*), MAX(substr(r.created_at, 1, 10)) FROM film_reviews r GROUP BY r.discipline"
+        ).fetchall()
+    }
+    summary = []
+    for key, spec in disciplines.DISCIPLINES.items():
+        sessions, last_day = counts.get(key, (0, None))
+        recurring = [
+            row for row in recurring_issues(conn, key)
+            if row["status"] in ("multi_day", "multi_session")
+        ]
+        summary.append({
+            "key": key,
+            "label": spec["label"],
+            "areas": list(spec["areas"].values()),
+            "sessions": sessions,
+            "last_session": last_day,
+            "recurring_categories": len(recurring),
+        })
+    return summary

@@ -11,6 +11,9 @@ FOREIGN_TERMS = {
     "muay_thai": ["takedown", "closed guard", "half guard", "cage", "fence", "guard retention", "escape", "sweep"],
     "mma": ["closed guard", "half guard", "bridging", "guard retention", "jiu-jitsu"],
     "bjj": ["punch", "kick", "jab", "uppercut", "cage", "fence", "knee", "combination", "uppercut"],
+    # "knee" and "takedown" are part of wrestling itself, so they are not listed here.
+    "wrestling": ["punch", "jab", "uppercut", "closed guard", "guard retention", "half guard", "submission",
+                  "cage", "combination"],
 }
 
 
@@ -38,8 +41,8 @@ def test_each_discipline_has_its_own_areas_and_a_live_cue_focus(discipline):
     assert discipline in disciplines.DISCIPLINES
 
 
-def test_all_five_disciplines_are_registered():
-    assert set(DISCIPLINES) == {"boxing", "kickboxing", "muay_thai", "mma", "bjj"}
+def test_all_six_sports_are_registered():
+    assert set(DISCIPLINES) == {"boxing", "kickboxing", "muay_thai", "mma", "bjj", "wrestling"}
 
 
 def test_prompt_versions_differ_between_disciplines():
@@ -81,6 +84,6 @@ def test_config_payload_lists_labels_and_areas_for_the_page():
 
 def test_unknown_discipline_is_rejected():
     with pytest.raises(ValueError):
-        validate_discipline("wrestling")
+        validate_discipline("kendo")
     with pytest.raises(ValueError):
         validate_discipline(None)

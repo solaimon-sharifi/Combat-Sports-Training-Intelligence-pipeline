@@ -147,7 +147,7 @@ async function refreshTraining() {
     if (isCurrent("refresh", token)) reportError(err);
     return;
   }
-  loadHistory();
+  loadTrainingHistory();
 }
 
 async function fetchIssues() {
@@ -169,7 +169,7 @@ async function refreshIssues() {
   }
 }
 
-async function loadHistory() {
+async function loadTrainingHistory() {
   const token = nextRequest("history");
   try {
     const result = await api(`/api/history?${queryString({
@@ -640,21 +640,21 @@ $("recurringCategory").addEventListener("change", refreshIssues);
 $("historySearch").addEventListener("submit", (event) => {
   event.preventDefault();
   trainingState.page = 1;
-  loadHistory();
+  loadTrainingHistory();
 });
 $("historyCategory").addEventListener("change", () => {
   trainingState.page = 1;
-  loadHistory();
+  loadTrainingHistory();
 });
 $("historyRecurring").addEventListener("change", () => {
   trainingState.page = 1;
-  loadHistory();
+  loadTrainingHistory();
 });
 $("prevPage").addEventListener("click", () => {
   trainingState.page = Math.max(1, trainingState.page - 1);
-  loadHistory();
+  loadTrainingHistory();
 });
 $("nextPage").addEventListener("click", () => {
   trainingState.page += 1;
-  loadHistory();
+  loadTrainingHistory();
 });
