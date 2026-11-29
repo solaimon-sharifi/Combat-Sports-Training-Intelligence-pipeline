@@ -16,7 +16,9 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 
-OWNER = "owner"
+# The operator who existed before accounts. Migration 6 gave it user id 1. The shared access code still
+# logs in as this user until it is retired (docs/MULTI_USER_DESIGN.md).
+LEGACY_USER_ID = 1
 SESSION_HOURS = 12
 COOKIE_NAME = "fr_session"
 LOGIN_WINDOW_SECONDS = 15 * 60
@@ -63,31 +65,33 @@ def clear_login_failures(client_key):
         _failures.pop(client_key, None)
 
 
-def create_session(conn):
+def create_session(conn, user_id):
+    """Start a session for one user. The token is returned once and never stored."""
     token = secrets.token_urlsafe(32)
     created = now_utc()
     conn.execute(
-        "INSERT INTO auth_sessions (session_hash, owner, created_at, expires_at) VALUES (?, ?, ?, ?)",
-        (hash_token(token), OWNER, iso(created), iso(created + timedelta(hours=SESSION_HOURS))),
+        "INSERT INTO auth_sessions (session_hash, owner, user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        (hash_token(token), f"user:{int(user_id)}", int(user_id), iso(created),
+         iso(created + timedelta(hours=SESSION_HOURS))),
     )
     conn.commit()
     return token, iso(created + timedelta(hours=SESSION_HOURS))
 
 
-def session_owner(conn, token):
-    """Return the owner for a live session token, or None."""
+def session_user_id(conn, token):
+    """Return the user id for a live session token, or None."""
     if not token:
         return None
     row = conn.execute(
-        "SELECT owner, expires_at FROM auth_sessions WHERE session_hash = ?",
+        "SELECT user_id, expires_at FROM auth_sessions WHERE session_hash = ?",
         (hash_token(token),),
     ).fetchone()
-    if row is None:
+    if row is None or row["user_id"] is None:
         return None
     if row["expires_at"] <= iso(now_utc()):
         end_session(conn, token)
         return None
-    return row["owner"]
+    return row["user_id"]
 
 
 def end_session(conn, token):

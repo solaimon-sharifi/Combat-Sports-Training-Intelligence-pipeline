@@ -159,7 +159,7 @@ def test_another_owner_cannot_read_or_delete_a_video(server, mp4_clip):
     client = logged_in(server)
     video_id = upload(client, mp4_clip, "practice.mp4").get_json()["id"]
     with sqlite3.connect(server.DB_PATH) as conn:
-        conn.execute("UPDATE videos SET owner = 'someone-else'")
+        conn.execute("UPDATE videos SET user_id = 2, owner = 'user:2'")
     assert client.get(f"/api/videos/{video_id}/media").status_code == 404
     assert client.delete(f"/api/videos/{video_id}", headers={"X-Film-Room": "1"}).status_code == 404
 
@@ -250,7 +250,7 @@ def test_another_owners_video_cannot_be_attached_to_a_review(server, mp4_clip, f
     client = logged_in(server)
     video_id = upload(client, mp4_clip, "practice.mp4").get_json()["id"]
     with sqlite3.connect(server.DB_PATH) as conn:
-        conn.execute("UPDATE videos SET owner = 'someone-else'")
+        conn.execute("UPDATE videos SET user_id = 2, owner = 'user:2'")
     response = client.post("/api/review", json={
         "mode": "upload", "discipline": "boxing", "frames": [frame], "frameTimes": [1.0],
         "context": "", "videoId": video_id,

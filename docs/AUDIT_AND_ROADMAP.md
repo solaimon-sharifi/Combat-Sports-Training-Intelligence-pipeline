@@ -227,7 +227,9 @@ named, not one suite growing in place.
 | Phase 4 commit `c8cc582` | 303 | 4 | Analytics, dashboard, comparison, drill practice, review fixes |
 | Live tracking commit `bc4935b` | 307 | 4 | +4 contract tests (modes, privacy rule, pinned pose, script order) |
 | Sport tabs and Wrestling, first run | 326 | 4 | +`tests/test_sports.py`, Wrestling registry and vocabulary tests, route tests, fixture for Wrestling |
-| Sport tabs and Wrestling, final | 328 | 4 | +duplicate global-name test, +all-sports count test |
+| Sport tabs and Wrestling, final (commit `3f859d1`) | 328 | 4 | +duplicate global-name test, +all-sports count test |
+| Phase B, password hashing and migration 6 | 349 | 4 | +15 password tests, +6 migration tests |
+| Phase B, user scoping and authorization | 371 | 4 | +22 cross-account authorization tests |
 
 So "326" was a mid-change run on the Phase 2 work, and "307" was the count before any Phase 2 change. The
 skipped tests need real media files or a live API key and are never counted as passing.
@@ -241,6 +243,7 @@ All-sports count.
 - **Phase A (commit and stabilize):** done. Two commits, each run as its own staged tree before committing.
   Commit 1 = live tracking. Commit 2 = martial arts tabs, Wrestling, history loader fix, sport count API,
   tests and documentation.
-- **Phase B (multi-user foundation):** design in `docs/MULTI_USER_DESIGN.md`. The first implementation step
-  is additive only: new `users` and `athletes` tables, with every existing record attached to one legacy
-  user. Login and registration are not switched over yet.
+- **Phase B (multi-user foundation):** first step done, not committed. Migration 6 (users, athletes, every
+  record owned by user 1, verified on a rehearsal copy and then applied to the real database), password
+  hashing, per-user scoping of every route and query, and 22 cross-account authorization tests. Still to do:
+  registration and password login, account deletion, athlete profile screens, and retiring the shared access code.

@@ -233,10 +233,11 @@ def _remove_file(storage_name):
         pass
 
 
-def delete_video(conn, video_id, owner):
-    """Delete the file and its row. Reviews keep their reports but lose the video link."""
+def delete_video(conn, video_id, user_id):
+    """Delete the file and its row. Reviews keep their reports but lose the video link.
+    Only the owner's video is touched; another user's id finds nothing."""
     row = conn.execute(
-        "SELECT storage_name FROM videos WHERE video_id = ? AND owner = ?", (video_id, owner)
+        "SELECT storage_name FROM videos WHERE video_id = ? AND user_id = ?", (video_id, user_id)
     ).fetchone()
     if row is None:
         return False

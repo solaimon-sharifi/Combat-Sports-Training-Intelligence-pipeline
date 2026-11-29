@@ -266,8 +266,8 @@ def test_live_cue_requires_a_discipline_and_names_it_in_the_prompt(server, frame
 def test_history_shows_each_reviews_discipline_and_legacy_rows(server, frame, fake_claude):
     with sqlite3.connect(server.DB_PATH) as conn:
         conn.execute(
-            "INSERT INTO film_reviews (created_at, mode, context, frame_count, feedback) "
-            "VALUES ('2026-09-01T10:00:00', 'upload', NULL, 8, 'Observations: old text report')"
+            "INSERT INTO film_reviews (user_id, created_at, mode, context, frame_count, feedback) "
+            "VALUES (1, '2026-09-01T10:00:00', 'upload', NULL, 8, 'Observations: old text report')"
         )
     fake_claude([FakeResponse(valid_report_text("mma"))])
     app = server.app.test_client()

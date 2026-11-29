@@ -84,14 +84,27 @@ to code that still reads them.
 - Session tests: a session belongs to one user; a logged-out session is rejected; a session for user A never
   resolves to user B.
 
-## 7. First implementation step (this phase)
+## 7. First implementation step (done)
 
-Done in this step:
-- The design (this file).
-- The password hashing module (`app/passwords.py`) with tests.
+Implemented:
+- Password hashing (`app/passwords.py`): scrypt from the standard library, cost parameters stored with each hash,
+  minimum 12 and maximum 256 characters, malformed hashes never verify. Tests in `tests/test_passwords.py`.
+- Migration 6 (§3): `users` and `athletes` tables; the operator becomes user 1; `user_id` on `film_reviews`,
+  `videos`, `drill_practice` and `auth_sessions`, backfilled to user 1 inside the migration, which refuses to
+  finish if any owner is missing. Rollback tested with a database trigger that fails mid-upgrade.
+- Sessions carry a user id (`auth.create_session(conn, user_id)`, `auth.session_user_id`). The shared access
+  code resolves to user 1.
+- Every server route and analytics query takes the signed-in user's id. The cache lookup is per user, so one
+  account never receives another's cached report. Deleting a report checks ownership before touching any row.
+- Authorization tests (`tests/test_authorization.py`, 22 tests): a second account with its own session is
+  refused on every read and write route, and its own data is kept separate. Two mutation checks were run on
+  copies: removing the list filter and removing the delete ownership check each failed the tests.
 
-Planned in the same step, if the tests pass: migration 6 (§3) and user scoping of every read and write
-(§5), with the authorization tests in §6. Registration and login screens are not part of this step.
+Not implemented yet (the next steps):
+- Registration, login by password, logout of a password session, and password reset (no email provider yet).
+- Athlete profile screens and per-athlete scoping of reviews (the `athletes` table exists; reviews are per user).
+- Account and data deletion (the design in §5 is not built).
+- Retiring the shared access code (`APP_TOKEN`), which still acts as user 1.
 
 ## 8. Decisions that need you
 

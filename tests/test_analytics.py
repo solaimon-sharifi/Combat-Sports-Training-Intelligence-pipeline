@@ -51,8 +51,8 @@ def save(conn, discipline, day, data):
 
     judged = data.get("judged_areas")
     cur = conn.execute(
-        "INSERT INTO film_reviews (created_at, mode, context, frame_count, feedback, report_json, "
-        "report_version, discipline, judged_areas_json) VALUES (?, 'upload', NULL, 4, 'x', ?, 6, ?, ?)",
+        "INSERT INTO film_reviews (user_id, created_at, mode, context, frame_count, feedback, report_json, "
+        "report_version, discipline, judged_areas_json) VALUES (1, ?, 'upload', NULL, 4, 'x', ?, 6, ?, ?)",
         (f"{day}T10:00:00", json.dumps(data), discipline,
          json.dumps(judged) if judged is not None else None),
     )
@@ -199,8 +199,8 @@ def test_legacy_report_without_judged_field_still_counts_its_findings(conn):
     import analytics
 
     cur = conn.execute(
-        "INSERT INTO film_reviews (created_at, mode, frame_count, feedback, report_json, discipline) "
-        "VALUES ('2026-10-01T10:00:00', 'upload', 4, 'x', ?, 'bjj')",
+        "INSERT INTO film_reviews (user_id, created_at, mode, frame_count, feedback, report_json, discipline) "
+        "VALUES (1, '2026-10-01T10:00:00', 'upload', 4, 'x', ?, 'bjj')",
         (json.dumps({"discipline": "bjj", "technical_findings": [finding("offense")]}),),
     )
     conn.commit()
@@ -214,11 +214,11 @@ def test_discipline_and_date_filters_narrow_the_results(conn):
     save(conn, "mma", "2026-10-05", report("mma", [finding("takedown_defense")], ["takedown_defense"]))
     import analytics
 
-    only_bjj = analytics.recurring_issues(conn, discipline="bjj")
+    only_bjj = analytics.recurring_issues(conn, 1, discipline="bjj")
     assert {r["discipline"] for r in only_bjj} == {"bjj"}
-    in_october_second_half = analytics.recurring_issues(conn, start="2026-10-04", end="2026-10-31")
+    in_october_second_half = analytics.recurring_issues(conn, 1, start="2026-10-04", end="2026-10-31")
     assert {r["discipline"] for r in in_october_second_half} == {"mma"}
-    assert analytics.recurring_issues(conn, start="2026-11-01") == []
+    assert analytics.recurring_issues(conn, 1, start="2026-11-01") == []
 
 
 def test_review_ids_list_only_the_sessions_that_flagged_the_category(conn):
@@ -241,7 +241,7 @@ def test_backfill_is_idempotent(conn):
 def _issues(conn):
     import analytics
 
-    return analytics.recurring_issues(conn)
+    return analytics.recurring_issues(conn, 1)
 
 
 # ---- Migration 5 upgrade of an existing database -----------------------------
@@ -281,7 +281,7 @@ def test_upgrade_preserves_old_reports_and_backfills_their_findings(tmp_path):
     )
     conn.commit()
 
-    assert migrate(conn) == 5
+    assert migrate(conn) == 6
     kept = conn.execute("SELECT feedback FROM film_reviews ORDER BY review_id").fetchall()
     assert [r[0] for r in kept] == ["Old feedback text", "Feedback only, no stored report", "Corrupt"]
     findings = conn.execute("SELECT COUNT(*) FROM review_findings").fetchone()[0]
@@ -369,9 +369,9 @@ def test_deleted_reports_disappear_from_recurring_issues(server, frame, fake_cla
     first = make_review(client, frame, context="a")
     make_review(client, frame, context="b")
     with sqlite3.connect(server.DB_PATH) as conn:
-        before = analytics.recurring_issues(conn, discipline="bjj")
+        before = analytics.recurring_issues(conn, 1, discipline="bjj")
     client.delete(f"/api/reviews/{first['id']}", headers=HEADERS)
     with sqlite3.connect(server.DB_PATH) as conn:
-        after = analytics.recurring_issues(conn, discipline="bjj")
+        after = analytics.recurring_issues(conn, 1, discipline="bjj")
     assert before[0]["sessions_detected"] == 2
     assert after[0]["sessions_detected"] == 1

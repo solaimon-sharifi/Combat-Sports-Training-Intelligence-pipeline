@@ -41,7 +41,7 @@ def test_uncertainty_note_explains_why_a_pattern_is_not_a_diagnosis(conn):
 
     for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
         save(conn, "bjj", day, report("bjj", [finding("guard_retention")], ["guard_retention"]))
-    row = next(r for r in analytics.recurring_issues(conn) if r["category"] == "Guard retention")
+    row = next(r for r in analytics.recurring_issues(conn, 1) if r["category"] == "Guard retention")
     assert row["status"] == "multi_day"
     assert "not a diagnosis" in row["note"]
 
@@ -62,7 +62,7 @@ def test_comparison_sorts_categories_into_earlier_only_newer_only_and_in_both(co
     import analytics
 
     earlier, newer = make_pair(conn)
-    result = analytics.compare(conn, "owner", earlier, newer)
+    result = analytics.compare(conn, 1, earlier, newer)
     changes = {item["category"]: item["change"] for item in result["categories"]}
     assert changes["Guard retention"] == "earlier_only"
     assert changes["Transitions"] == "newer_only"
@@ -73,7 +73,7 @@ def test_comparison_never_claims_improvement_from_an_absent_flag(conn):
     import analytics
 
     earlier, newer = make_pair(conn)
-    result = analytics.compare(conn, "owner", earlier, newer)
+    result = analytics.compare(conn, 1, earlier, newer)
     earlier_only = next(item for item in result["categories"] if item["change"] == "earlier_only")
     assert "not evidence the area is fixed" in earlier_only["change_note"]
     assert "do not show whether technique improved" in result["note"]
@@ -85,7 +85,7 @@ def test_comparison_marks_areas_that_cannot_be_compared(conn):
 
     earlier = save(conn, "bjj", "2026-10-01", report("bjj", [], ["escapes"]))
     newer = save(conn, "bjj", "2026-10-02", report("bjj", [finding("guard_retention")]))
-    result = analytics.compare(conn, "owner", earlier, newer)
+    result = analytics.compare(conn, 1, earlier, newer)
     change = {item["category"]: item["change"] for item in result["categories"]}
     assert change["Escapes"] == "cannot_compare"
     assert change["Guard retention"] == "cannot_compare"
@@ -97,7 +97,7 @@ def test_comparison_warns_when_frame_counts_differ_and_shows_drill_differences(c
     earlier, newer = make_pair(conn)
     conn.execute("UPDATE film_reviews SET frame_count = 9 WHERE review_id = ?", (newer,))
     conn.commit()
-    result = analytics.compare(conn, "owner", earlier, newer)
+    result = analytics.compare(conn, 1, earlier, newer)
     assert any("sampled different numbers of frames" in w for w in result["warnings"])
     guard = next(item for item in result["categories"] if item["category"] == "Guard retention")
     assert guard["drills_changed"] is True
@@ -109,11 +109,11 @@ def test_comparison_refuses_different_sports_and_the_same_session(conn):
     bjj = save(conn, "bjj", "2026-10-01", report("bjj"))
     mma = save(conn, "mma", "2026-10-02", report("mma"))
     with pytest.raises(ValueError):
-        analytics.compare(conn, "owner", bjj, mma)
+        analytics.compare(conn, 1, bjj, mma)
     with pytest.raises(ValueError):
-        analytics.compare(conn, "owner", bjj, bjj)
+        analytics.compare(conn, 1, bjj, bjj)
     with pytest.raises(LookupError):
-        analytics.compare(conn, "owner", bjj, 999)
+        analytics.compare(conn, 1, bjj, 999)
 
 
 def test_comparison_endpoint_returns_video_links_only_for_stored_videos(server, frame, fake_claude):
@@ -141,7 +141,7 @@ def test_drill_library_links_each_drill_to_its_category_status_and_findings(conn
     for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
         save(conn, "bjj", day, report("bjj", [finding("guard_retention", finding_text="Hips drop.")],
                                       ["guard_retention"], drills=[drill("guard_retention", "Hip escape")]))
-    library = analytics.drill_library(conn)["drills"]
+    library = analytics.drill_library(conn, 1)["drills"]
     assert len(library) == 1
     entry = library[0]
     assert entry["sessions"] == 3
@@ -155,7 +155,7 @@ def test_a_drill_repeated_within_one_report_counts_as_one_session(conn):
 
     twice = [drill("guard_retention", "Hip escape"), drill("guard_retention", "Hip escape")]
     save(conn, "bjj", "2026-10-01", report("bjj", [], ["guard_retention"], drills=twice))
-    entry = analytics.drill_library(conn)["drills"][0]
+    entry = analytics.drill_library(conn, 1)["drills"][0]
     assert entry["sessions"] == 1
 
 
@@ -163,20 +163,20 @@ def test_practice_log_is_stored_and_shown_without_claiming_improvement(conn):
     import analytics
 
     save(conn, "bjj", "2026-10-01", report("bjj", [], ["guard_retention"], drills=[drill("guard_retention", "Hip escape")]))
-    key = analytics.drill_library(conn)["drills"][0]["drill_key"]
-    analytics.add_practice(conn, key, "2026-10-02", "Felt smoother")
+    key = analytics.drill_library(conn, 1)["drills"][0]["drill_key"]
+    analytics.add_practice(conn, 1, key, "2026-10-02", "Felt smoother")
     conn.commit()
-    entry = analytics.drill_library(conn)["drills"][0]
+    entry = analytics.drill_library(conn, 1)["drills"][0]
     assert entry["practice"]["count"] == 1
     assert entry["practice"]["last"] == "2026-10-02"
-    assert "not evidence that technique improved" in analytics.drill_library(conn)["note"]
+    assert "not evidence that technique improved" in analytics.drill_library(conn, 1)["note"]
 
 
 def test_practice_for_an_unknown_drill_is_refused(conn):
     import analytics
 
     with pytest.raises(LookupError):
-        analytics.add_practice(conn, "bjj|Striking|never recommended", "2026-10-02", "")
+        analytics.add_practice(conn, 1, "bjj|Striking|never recommended", "2026-10-02", "")
 
 
 def test_practice_endpoint_validates_date_note_and_drill(server, frame, fake_claude):
@@ -244,7 +244,7 @@ def test_history_recurring_filter_only_returns_reports_with_recurring_categories
     for day in ("2026-10-01", "2026-10-02"):
         save(conn, "bjj", day, report("bjj", [finding("guard_retention")], ["guard_retention"]))
     save(conn, "bjj", "2026-10-03", report("bjj", [finding("escapes")], ["escapes"]))
-    result = analytics.history(conn, "owner", {"recurring": True})
+    result = analytics.history(conn, 1, {"recurring": True})
     assert result["total"] == 2
     assert all(item["findings"] == 1 for item in result["items"])
 
@@ -254,7 +254,7 @@ def test_history_pages_and_reports_a_total(conn):
 
     for day in range(1, 4):
         save(conn, "bjj", f"2026-10-0{day}", report("bjj"))
-    page = analytics.history(conn, "owner", {}, limit=2, offset=0)
+    page = analytics.history(conn, 1, {}, limit=2, offset=0)
     assert page["total"] == 3
     assert len(page["items"]) == 2
 
@@ -263,8 +263,8 @@ def test_history_escapes_wildcards_in_search_text(conn):
     import analytics
 
     save(conn, "bjj", "2026-10-01", report("bjj"))
-    assert analytics.history(conn, "owner", {"text": "_"})["total"] == 0
-    assert analytics.history(conn, "owner", {"text": "%"})["total"] == 0
+    assert analytics.history(conn, 1, {"text": "_"})["total"] == 0
+    assert analytics.history(conn, 1, {"text": "%"})["total"] == 0
 
 
 def test_review_detail_returns_the_full_saved_report(server, frame, fake_claude):
@@ -280,8 +280,8 @@ def test_review_detail_returns_the_full_saved_report(server, frame, fake_claude)
 def test_history_and_detail_render_legacy_rows_without_a_report(server):
     with sqlite3.connect(server.DB_PATH) as conn:
         conn.execute(
-            "INSERT INTO film_reviews (created_at, mode, frame_count, feedback, discipline) "
-            "VALUES ('2026-07-01T10:00:00', 'upload', 4, 'Feedback only', 'bjj')"
+            "INSERT INTO film_reviews (user_id, created_at, mode, frame_count, feedback, discipline) "
+            "VALUES (1, '2026-07-01T10:00:00', 'upload', 4, 'Feedback only', 'bjj')"
         )
         conn.commit()
     client = server.app.test_client()

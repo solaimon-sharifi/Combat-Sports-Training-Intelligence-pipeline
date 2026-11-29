@@ -72,7 +72,7 @@ ROOT_APP = __import__("pathlib").Path(__file__).resolve().parent.parent / "app"
 def test_every_sport_appears_even_with_no_reports(conn):
     import analytics
 
-    rows = by_key(analytics.sport_summary(conn))
+    rows = by_key(analytics.sport_summary(conn, 1))
     assert set(rows) == {"boxing", "kickboxing", "muay_thai", "mma", "bjj", "wrestling"}
     assert rows["wrestling"]["sessions"] == 0
     assert rows["wrestling"]["last_session"] is None
@@ -85,7 +85,7 @@ def test_sport_counts_come_only_from_that_sports_reports(conn):
     for day in ("2026-10-01", "2026-10-02"):
         save(conn, "wrestling", day, report("wrestling", [finding("level_changes")], ["level_changes"]))
     save(conn, "bjj", "2026-10-03", report("bjj"))
-    rows = by_key(analytics.sport_summary(conn))
+    rows = by_key(analytics.sport_summary(conn, 1))
     assert rows["wrestling"]["sessions"] == 2
     assert rows["wrestling"]["last_session"] == "2026-10-02"
     assert rows["bjj"]["sessions"] == 1
@@ -98,7 +98,7 @@ def test_recurring_categories_count_only_multi_session_detections(conn):
     for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
         save(conn, "wrestling", day, report("wrestling", [finding("sprawls")], ["sprawls"]))
     save(conn, "wrestling", "2026-10-04", report("wrestling", [finding("takedowns")], ["takedowns"]))
-    rows = by_key(analytics.sport_summary(conn))
+    rows = by_key(analytics.sport_summary(conn, 1))
     assert rows["wrestling"]["recurring_categories"] == 1
 
 
@@ -109,7 +109,7 @@ def test_deleting_the_only_wrestling_report_zeroes_its_tab(conn):
     conn.execute("DELETE FROM film_reviews WHERE review_id = ?", (review,))
     analytics.delete_rows(conn, review)
     conn.commit()
-    assert by_key(analytics.sport_summary(conn))["wrestling"]["sessions"] == 0
+    assert by_key(analytics.sport_summary(conn, 1))["wrestling"]["sessions"] == 0
 
 
 # ---- Route ---------------------------------------------------------------------------

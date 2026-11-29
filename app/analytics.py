@@ -180,12 +180,17 @@ def integrity_problems(conn):
     ).fetchone()[0]
     if wrong_sport:
         problems.append(f"{wrong_sport} finding(s) are filed under a different sport from their report.")
+    for table in ("film_reviews", "videos", "drill_practice", "auth_sessions"):
+        orphaned = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id IS NULL").fetchone()[0]
+        if orphaned:
+            problems.append(f"{orphaned} row(s) in {table} have no owner (user_id is NULL).")
     return problems
 
 
-def _scope(discipline=None, start=None, end=None):
-    """Filters on the film_reviews alias r. Dates are YYYY-MM-DD and compare as text."""
-    clauses, params = [], []
+def _scope(user_id, discipline=None, start=None, end=None):
+    """Filters on the film_reviews alias r. The user filter is always first, so no query can skip it.
+    Dates are YYYY-MM-DD and compare as text."""
+    clauses, params = ["r.user_id = ?"], [user_id]
     if discipline:
         clauses.append("r.discipline = ?")
         params.append(discipline)
@@ -195,7 +200,7 @@ def _scope(discipline=None, start=None, end=None):
     if end:
         clauses.append("substr(r.created_at, 1, 10) <= ?")
         params.append(end)
-    return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
+    return "WHERE " + " AND ".join(clauses), params
 
 
 def _judged_list(value):
@@ -218,9 +223,9 @@ def _status(sessions, days):
     return "not_detected"
 
 
-def recurring_issues(conn, discipline=None, start=None, end=None):
+def recurring_issues(conn, user_id, discipline=None, start=None, end=None):
     """Recurring technique categories for the filtered sessions, most frequent first."""
-    where, params = _scope(discipline, start, end)
+    where, params = _scope(user_id, discipline, start, end)
     sessions = conn.execute(
         f"SELECT r.review_id, r.discipline, r.created_at, r.judged_areas_json FROM film_reviews r {where}",
         params,
@@ -282,9 +287,9 @@ def recurring_issues(conn, discipline=None, start=None, end=None):
     return results
 
 
-def dashboard(conn, owner, discipline=None, start=None, end=None):
+def dashboard(conn, user_id, discipline=None, start=None, end=None):
     """Everything the training dashboard shows, computed only from saved reports in scope."""
-    where, params = _scope(discipline, start, end)
+    where, params = _scope(user_id, discipline, start, end)
     summary = conn.execute(
         "SELECT COUNT(*), MIN(substr(r.created_at, 1, 10)), MAX(substr(r.created_at, 1, 10)), "
         "COALESCE(SUM(CASE WHEN r.judged_areas_json IS NULL THEN 1 ELSE 0 END), 0) "
@@ -299,9 +304,9 @@ def dashboard(conn, owner, discipline=None, start=None, end=None):
     recent = conn.execute(
         "SELECT r.review_id AS id, r.created_at, r.discipline, r.frame_count, r.context, "
         "r.athlete_description, r.video_id, (v.video_id IS NOT NULL) AS video_available "
-        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.owner = ? "
+        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.user_id = ? "
         f"{where} ORDER BY r.review_id DESC LIMIT 5",
-        [owner, *params],
+        [user_id, *params],
     ).fetchall()
     drills = conn.execute(
         "SELECT d.drill_key, d.name, d.category, d.discipline, COUNT(DISTINCT d.review_id) AS sessions, "
@@ -310,7 +315,7 @@ def dashboard(conn, owner, discipline=None, start=None, end=None):
         f"{where} GROUP BY d.drill_key ORDER BY sessions DESC, d.name",
         params,
     ).fetchall()
-    recurring = recurring_issues(conn, discipline, start, end)
+    recurring = recurring_issues(conn, user_id, discipline, start, end)
     return {
         "sessions": summary[0],
         "first_day": summary[1],
@@ -423,7 +428,7 @@ def _parse_frame_times(value):
     return [float(t) for t in times if isinstance(t, (int, float))] if isinstance(times, list) else []
 
 
-def compare(conn, owner, first_id, second_id):
+def compare(conn, user_id, first_id, second_id):
     """Side-by-side view of two sessions from the same sport. Raises LookupError or ValueError."""
     if first_id == second_id:
         raise ValueError("Choose two different sessions.")
@@ -431,9 +436,9 @@ def compare(conn, owner, first_id, second_id):
         "SELECT r.review_id AS id, r.created_at, r.discipline, r.frame_count, r.frame_times_json, "
         "r.report_json, r.judged_areas_json, r.athlete_description, r.video_id, "
         "(v.video_id IS NOT NULL) AS video_available, v.duration_seconds AS video_duration "
-        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.owner = ? "
-        "WHERE r.review_id IN (?, ?)",
-        (owner, first_id, second_id),
+        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.user_id = ? "
+        "WHERE r.review_id IN (?, ?) AND r.user_id = ?",
+        (user_id, first_id, second_id, user_id),
     ).fetchall()}
     if len(rows) != 2:
         raise LookupError("One of those sessions was not found.")
@@ -555,12 +560,12 @@ PRACTICE_NOTE = (
 )
 
 
-def drill_library(conn, discipline=None, start=None, end=None):
+def drill_library(conn, user_id, discipline=None, start=None, end=None):
     """Drills recommended in saved reports in scope, with the findings they address and each practice log.
 
     A drill appears only while a saved report in scope recommends it. Practice logs are kept when reports are
     deleted, so they remain in the practice history."""
-    where, params = _scope(discipline, start, end)
+    where, params = _scope(user_id, discipline, start, end)
     recommended = conn.execute(
         "SELECT d.drill_key, d.name, d.category, d.discipline, d.instructions, d.objective, "
         "d.reps_or_duration, d.review_id, substr(r.created_at, 1, 10) AS day "
@@ -570,7 +575,7 @@ def drill_library(conn, discipline=None, start=None, end=None):
     ).fetchall()
     status_by_category = {
         (row["discipline"], row["category"]): row["status"]
-        for row in recurring_issues(conn, discipline, start, end)
+        for row in recurring_issues(conn, user_id, discipline, start, end)
     }
     library = {}
     for row in recommended:
@@ -604,8 +609,9 @@ def drill_library(conn, discipline=None, start=None, end=None):
         entry["linked_findings"] = [row[0] for row in linked]
         entry["category_status_label"] = STATUS_LABELS[entry["category_status"]]
     for practice in conn.execute(
-        "SELECT practice_id, drill_key, practiced_on, note FROM drill_practice "
-        "ORDER BY practiced_on DESC, practice_id DESC"
+        "SELECT practice_id, drill_key, practiced_on, note FROM drill_practice WHERE user_id = ? "
+        "ORDER BY practiced_on DESC, practice_id DESC",
+        (user_id,),
     ).fetchall():
         entry = library.get(practice["drill_key"])
         if entry is None:
@@ -621,33 +627,41 @@ def drill_library(conn, discipline=None, start=None, end=None):
     return {"drills": result, "note": PRACTICE_NOTE}
 
 
-def add_practice(conn, drill_key, practiced_on, note):
-    """Logs one practice day for a drill that a saved report recommends. Raises LookupError if unknown."""
+def add_practice(conn, user_id, drill_key, practiced_on, note):
+    """Logs one practice day for a drill that one of the user's saved reports recommends.
+    Raises LookupError if the drill is not in the user's reports."""
     known = conn.execute(
-        "SELECT name FROM review_drills WHERE drill_key = ? ORDER BY review_id DESC LIMIT 1", (drill_key,)
+        "SELECT d.name FROM review_drills d JOIN film_reviews r ON r.review_id = d.review_id "
+        "WHERE d.drill_key = ? AND r.user_id = ? ORDER BY d.review_id DESC LIMIT 1",
+        (drill_key, user_id),
     ).fetchone()
     if known is None:
-        raise LookupError("That drill is not in any saved report.")
+        raise LookupError("That drill is not in any of your saved reports.")
     cur = conn.execute(
-        "INSERT INTO drill_practice (drill_key, drill_name, practiced_on, note, created_at) "
-        "VALUES (?, ?, ?, ?, datetime('now'))",
-        (drill_key, known[0], practiced_on, note),
+        "INSERT INTO drill_practice (user_id, drill_key, drill_name, practiced_on, note, created_at) "
+        "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+        (user_id, drill_key, known[0], practiced_on, note),
     )
     return cur.lastrowid
 
 
-def delete_practice(conn, practice_id):
-    return conn.execute("DELETE FROM drill_practice WHERE practice_id = ?", (practice_id,)).rowcount
+def delete_practice(conn, user_id, practice_id):
+    """Removes one of the user's practice entries. Another user's id matches nothing."""
+    return conn.execute(
+        "DELETE FROM drill_practice WHERE practice_id = ? AND user_id = ?", (practice_id, user_id)
+    ).rowcount
 
 
-def practice_history(conn, limit=50, offset=0):
-    """Every practice day logged, newest first, including drills no saved report recommends any more."""
-    total = conn.execute("SELECT COUNT(*) FROM drill_practice").fetchone()[0]
+def practice_history(conn, user_id, limit=50, offset=0):
+    """The user's practice days, newest first, including drills no saved report recommends any more."""
+    total = conn.execute("SELECT COUNT(*) FROM drill_practice WHERE user_id = ?", (user_id,)).fetchone()[0]
     rows = conn.execute(
         "SELECT p.practice_id AS id, p.drill_key, p.drill_name, p.practiced_on, p.note, "
-        "EXISTS (SELECT 1 FROM review_drills d WHERE d.drill_key = p.drill_key) AS in_library "
-        "FROM drill_practice p ORDER BY p.practiced_on DESC, p.practice_id DESC LIMIT ? OFFSET ?",
-        (limit, offset),
+        "EXISTS (SELECT 1 FROM review_drills d JOIN film_reviews r ON r.review_id = d.review_id "
+        "        WHERE d.drill_key = p.drill_key AND r.user_id = ?) AS in_library "
+        "FROM drill_practice p WHERE p.user_id = ? "
+        "ORDER BY p.practiced_on DESC, p.practice_id DESC LIMIT ? OFFSET ?",
+        (user_id, user_id, limit, offset),
     ).fetchall()
     return {
         "total": total,
@@ -661,10 +675,10 @@ def _like(text):
     return f"%{escaped.lower()}%"
 
 
-def history(conn, owner, filters, limit=25, offset=0):
+def history(conn, user_id, filters, limit=25, offset=0):
     """Saved sessions matching the filters, newest first. Keys: discipline, start, end, text,
     category, recurring (bool), drill. A recurring filter uses the same date and sport filters as the dashboard."""
-    clauses, params = [], []
+    clauses, params = ["r.user_id = ?"], [user_id]
     if filters.get("discipline"):
         clauses.append("r.discipline = ?")
         params.append(filters["discipline"])
@@ -697,7 +711,7 @@ def history(conn, owner, filters, limit=25, offset=0):
         params.append(_like(filters["drill"]))
     if filters.get("recurring"):
         recurring = [(r["discipline"], r["category"]) for r in recurring_issues(
-            conn, filters.get("discipline"), filters.get("start"), filters.get("end"))
+            conn, user_id, filters.get("discipline"), filters.get("start"), filters.get("end"))
             if r["status"] in ("multi_day", "multi_session")]
         if not recurring:
             clauses.append("0 = 1")
@@ -716,9 +730,9 @@ def history(conn, owner, filters, limit=25, offset=0):
         "r.athlete_description, r.video_id, (v.video_id IS NOT NULL) AS video_available, "
         "(SELECT COUNT(*) FROM review_findings f WHERE f.review_id = r.review_id "
         " AND f.confidence IN ('observed', 'inferred')) AS findings "
-        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.owner = ? "
+        "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.user_id = ? "
         f"{where} ORDER BY r.review_id DESC LIMIT ? OFFSET ?",
-        [owner, *params, limit, offset],
+        [user_id, *params, limit, offset],
     ).fetchall()
     items = [
         dict(row, discipline_label=disciplines.label_for(row["discipline"]),
@@ -728,20 +742,22 @@ def history(conn, owner, filters, limit=25, offset=0):
     return {"total": total, "items": items}
 
 
-def sport_summary(conn):
+def sport_summary(conn, user_id):
     """One entry per sport tab: saved sessions, last session day, and categories detected across multiple sessions.
     Counts come only from saved reports. A sport with no reports shows zero, never an estimate."""
     counts = {
         row[0]: (row[1], row[2])
         for row in conn.execute(
-            "SELECT r.discipline, COUNT(*), MAX(substr(r.created_at, 1, 10)) FROM film_reviews r GROUP BY r.discipline"
+            "SELECT r.discipline, COUNT(*), MAX(substr(r.created_at, 1, 10)) FROM film_reviews r "
+            "WHERE r.user_id = ? GROUP BY r.discipline",
+            (user_id,),
         ).fetchall()
     }
     summary = []
     for key, spec in disciplines.DISCIPLINES.items():
         sessions, last_day = counts.get(key, (0, None))
         recurring = [
-            row for row in recurring_issues(conn, key)
+            row for row in recurring_issues(conn, user_id, key)
             if row["status"] in ("multi_day", "multi_session")
         ]
         summary.append({

@@ -162,16 +162,16 @@ def guard_api():
     if request.path == "/api/login":
         return None
 
-    owner = None
+    user_id = None
     token = request.cookies.get(auth.COOKIE_NAME)
     if token:
         with closing(db()) as conn:
-            owner = auth.session_owner(conn, token)
-    if owner is None and hmac.compare_digest(request.headers.get("X-App-Token", "").encode(), APP_TOKEN.encode()):
-        owner = auth.OWNER
-    if owner is None:
+            user_id = auth.session_user_id(conn, token)
+    if user_id is None and hmac.compare_digest(request.headers.get("X-App-Token", "").encode(), APP_TOKEN.encode()):
+        user_id = auth.LEGACY_USER_ID
+    if user_id is None:
         return error("Log in with the access code to continue.", 401)
-    g.owner = owner
+    g.user_id = user_id
     return None
 
 
@@ -216,7 +216,7 @@ def resolve_video(raw, frame_times, mode):
     with closing(db()) as conn:
         storage.purge_expired(conn)
         row = conn.execute(
-            "SELECT duration_seconds FROM videos WHERE video_id = ? AND owner = ?", (raw, g.owner)
+            "SELECT duration_seconds FROM videos WHERE video_id = ? AND user_id = ?", (raw, g.user_id)
         ).fetchone()
     if row is None:
         raise ValueError("That video is no longer available. Upload it again.")
@@ -244,25 +244,26 @@ def ai_failure(exc):
     return error("The AI service returned an error. Try again.", 502)
 
 
-def find_cached(request_hash, discipline, model, prompt):
+def find_cached(user_id, request_hash, discipline, model, prompt):
     """A cached report is reused only when every setting that shapes it matches."""
     with closing(db()) as conn:
         return conn.execute(
             "SELECT review_id, report_json FROM film_reviews "
-            "WHERE request_hash = ? AND discipline = ? AND model = ? AND report_version = ? "
+            "WHERE user_id = ? AND request_hash = ? AND discipline = ? AND model = ? AND report_version = ? "
             "AND prompt_version = ? AND report_json IS NOT NULL ORDER BY review_id DESC LIMIT 1",
-            (request_hash, discipline, model, REPORT_VERSION, prompt),
+            (user_id, request_hash, discipline, model, REPORT_VERSION, prompt),
         ).fetchone()
 
 
-def save_review(mode, context, frame_times, report, request_hash, usage, prompt, video_id, athlete):
+def save_review(user_id, mode, context, frame_times, report, request_hash, usage, prompt, video_id, athlete):
     with closing(db()) as conn:
         cur = conn.execute(
-            "INSERT INTO film_reviews (created_at, mode, context, frame_count, feedback, report_json, "
+            "INSERT INTO film_reviews (user_id, created_at, mode, context, frame_count, feedback, report_json, "
             "report_version, request_hash, frame_times_json, model, input_tokens, output_tokens, "
             "discipline, prompt_version, video_id, athlete_description, judged_areas_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
+                user_id,
                 datetime.now().isoformat(timespec="seconds"),
                 mode,
                 context or None,
@@ -316,7 +317,7 @@ def login():
         return error("That access code is not right.", 401)
     auth.clear_login_failures(key)
     with closing(db()) as conn:
-        token, expires = auth.create_session(conn)
+        token, expires = auth.create_session(conn, auth.LEGACY_USER_ID)
     response = jsonify(ok=True, expiresAt=expires)
     set_session_cookie(response, token)
     return response
@@ -335,7 +336,7 @@ def logout():
 
 @app.get("/api/session")
 def session():
-    return jsonify(authenticated=True, owner=g.owner, retentionDays=storage.RETENTION_DAYS)
+    return jsonify(authenticated=True, userId=g.user_id, retentionDays=storage.RETENTION_DAYS)
 
 
 @app.get("/api/config")
@@ -370,10 +371,10 @@ def upload_video():
     expires = storage.expiry_for(created)
     with closing(db()) as conn:
         cur = conn.execute(
-            "INSERT INTO videos (owner, storage_name, display_name, mime, size_bytes, duration_seconds, "
-            "codec, sha256, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO videos (user_id, owner, storage_name, display_name, mime, size_bytes, duration_seconds, "
+            "codec, sha256, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                g.owner, info["storage_name"], info["display_name"], info["mime"], info["size_bytes"],
+                g.user_id, f"user:{g.user_id}", info["storage_name"], info["display_name"], info["mime"], info["size_bytes"],
                 info["duration_seconds"], info["codec"], info["sha256"], auth.iso(created), expires,
             ),
         )
@@ -394,8 +395,8 @@ def list_videos():
         storage.purge_expired(conn)
         rows = conn.execute(
             "SELECT video_id AS id, display_name, duration_seconds, size_bytes, created_at, expires_at "
-            "FROM videos WHERE owner = ? ORDER BY video_id DESC",
-            (g.owner,),
+            "FROM videos WHERE user_id = ? ORDER BY video_id DESC",
+            (g.user_id,),
         ).fetchall()
     return jsonify(videos=[dict(row) for row in rows])
 
@@ -404,7 +405,7 @@ def list_videos():
 def remove_video(video_id):
     with closing(db()) as conn:
         storage.purge_expired(conn)
-        removed = storage.delete_video(conn, video_id, g.owner)
+        removed = storage.delete_video(conn, video_id, g.user_id)
     if not removed:
         return error("Video not found.", 404)
     return jsonify(ok=True)
@@ -415,8 +416,8 @@ def video_media(video_id):
     with closing(db()) as conn:
         storage.purge_expired(conn)
         row = conn.execute(
-            "SELECT storage_name, mime FROM videos WHERE video_id = ? AND owner = ?",
-            (video_id, g.owner),
+            "SELECT storage_name, mime FROM videos WHERE video_id = ? AND user_id = ?",
+            (video_id, g.user_id),
         ).fetchone()
     if row is None:
         return error("Video not found.", 404)
@@ -430,27 +431,37 @@ def video_media(video_id):
 
 @app.delete("/api/reviews/<int:review_id>")
 def remove_review(review_id):
-    """Deletes one report. Its stored video, if any, and every other report are left alone."""
+    """Deletes one of the signed-in user's reports. Their stored videos and other reports are left alone.
+    A report that belongs to someone else is reported as missing, so ids cannot be probed."""
     with closing(db()) as conn:
+        owned = conn.execute(
+            "SELECT 1 FROM film_reviews WHERE review_id = ? AND user_id = ?", (review_id, g.user_id)
+        ).fetchone()
+        if owned is None:
+            return error("Report not found.", 404)
         analytics.delete_rows(conn, review_id)
-        cur = conn.execute("DELETE FROM film_reviews WHERE review_id = ?", (review_id,))
+        conn.execute("DELETE FROM film_reviews WHERE review_id = ? AND user_id = ?", (review_id, g.user_id))
         conn.commit()
-        removed = cur.rowcount
-    if not removed:
-        return error("Report not found.", 404)
     return jsonify(ok=True, deleted=1)
 
 
 @app.delete("/api/reviews")
 def remove_all_reviews():
-    """Deletes every report after an explicit confirmation phrase. Stored videos are not touched."""
+    """Deletes every one of the signed-in user's reports after an explicit confirmation phrase.
+    Stored videos are not touched, and other users' reports are never included."""
     body = request.get_json(silent=True) or {}
     if body.get("confirm") != DELETE_ALL_PHRASE:
         return error(f"Type {DELETE_ALL_PHRASE} to confirm.", 400)
     with closing(db()) as conn:
-        conn.execute("DELETE FROM review_findings")
-        conn.execute("DELETE FROM review_drills")
-        cur = conn.execute("DELETE FROM film_reviews")
+        conn.execute(
+            "DELETE FROM review_findings WHERE review_id IN (SELECT review_id FROM film_reviews WHERE user_id = ?)",
+            (g.user_id,),
+        )
+        conn.execute(
+            "DELETE FROM review_drills WHERE review_id IN (SELECT review_id FROM film_reviews WHERE user_id = ?)",
+            (g.user_id,),
+        )
+        cur = conn.execute("DELETE FROM film_reviews WHERE user_id = ?", (g.user_id,))
         conn.commit()
         removed = cur.rowcount
     return jsonify(ok=True, deleted=removed)
@@ -474,7 +485,7 @@ def review():
 
     prompt = prompt_version(discipline)
     request_hash = coaching.request_fingerprint(MODEL, discipline, frames, frame_times, context, athlete)
-    cached = find_cached(request_hash, discipline, MODEL, prompt)
+    cached = find_cached(g.user_id, request_hash, discipline, MODEL, prompt)
     if cached:
         return jsonify(id=cached["review_id"], report=json.loads(cached["report_json"]), cached=True)
 
@@ -487,7 +498,7 @@ def review():
     except anthropic.APIError as exc:
         return ai_failure(exc)
 
-    review_id = save_review(mode, context, frame_times, report, request_hash, usage, prompt, video_id, athlete)
+    review_id = save_review(g.user_id, mode, context, frame_times, report, request_hash, usage, prompt, video_id, athlete)
     return jsonify(id=review_id, report=report, cached=False)
 
 
@@ -532,8 +543,8 @@ def filter_args():
 def sports_list():
     with closing(db()) as conn:
         storage.purge_expired(conn)
-        total = conn.execute("SELECT COUNT(*) FROM film_reviews").fetchone()[0]
-        return jsonify(sports=analytics.sport_summary(conn), total_sessions=total)
+        total = conn.execute("SELECT COUNT(*) FROM film_reviews WHERE user_id = ?", (g.user_id,)).fetchone()[0]
+        return jsonify(sports=analytics.sport_summary(conn, g.user_id), total_sessions=total)
 
 
 @app.get("/api/analytics/dashboard")
@@ -544,7 +555,7 @@ def analytics_dashboard():
         return error(str(exc), 400)
     with closing(db()) as conn:
         storage.purge_expired(conn)
-        return jsonify(analytics.dashboard(conn, g.owner, filters["discipline"], filters["start"], filters["end"]))
+        return jsonify(analytics.dashboard(conn, g.user_id, filters["discipline"], filters["start"], filters["end"]))
 
 
 @app.get("/api/analytics/issues")
@@ -557,7 +568,7 @@ def analytics_issues():
     if category and category not in CATEGORIES:
         return error("Unknown technique category.", 400)
     with closing(db()) as conn:
-        issues = analytics.recurring_issues(conn, filters["discipline"], filters["start"], filters["end"])
+        issues = analytics.recurring_issues(conn, g.user_id, filters["discipline"], filters["start"], filters["end"])
     if category:
         issues = [item for item in issues if item["category"] == category]
     return jsonify(issues=issues, categories=CATEGORIES)
@@ -572,7 +583,7 @@ def analytics_compare():
     with closing(db()) as conn:
         storage.purge_expired(conn)
         try:
-            return jsonify(analytics.compare(conn, g.owner, first, second))
+            return jsonify(analytics.compare(conn, g.user_id, first, second))
         except LookupError as exc:
             return error(str(exc), 404)
         except ValueError as exc:
@@ -586,7 +597,7 @@ def analytics_drills():
     except ValueError as exc:
         return error(str(exc), 400)
     with closing(db()) as conn:
-        return jsonify(analytics.drill_library(conn, filters["discipline"], filters["start"], filters["end"]))
+        return jsonify(analytics.drill_library(conn, g.user_id, filters["discipline"], filters["start"], filters["end"]))
 
 
 @app.post("/api/drill-practice")
@@ -607,7 +618,7 @@ def log_practice():
         return error("The practice date must be today or earlier.", 400)
     with closing(db()) as conn:
         try:
-            practice_id = analytics.add_practice(conn, drill_key, practiced_on.isoformat(), note)
+            practice_id = analytics.add_practice(conn, g.user_id, drill_key, practiced_on.isoformat(), note)
         except LookupError as exc:
             return error(str(exc), 404)
         conn.commit()
@@ -617,7 +628,7 @@ def log_practice():
 @app.delete("/api/drill-practice/<int:practice_id>")
 def remove_practice(practice_id):
     with closing(db()) as conn:
-        removed = analytics.delete_practice(conn, practice_id)
+        removed = analytics.delete_practice(conn, g.user_id, practice_id)
         conn.commit()
     if not removed:
         return error("Practice entry not found.", 404)
@@ -632,7 +643,7 @@ def practice_list():
         return error("Page must be a number.", 400)
     page_size = 50
     with closing(db()) as conn:
-        return jsonify(analytics.practice_history(conn, limit=page_size, offset=(page - 1) * page_size)
+        return jsonify(analytics.practice_history(conn, g.user_id, limit=page_size, offset=(page - 1) * page_size)
                        | {"page": page, "page_size": page_size})
 
 
@@ -658,7 +669,7 @@ def history_list():
     page_size = 25
     with closing(db()) as conn:
         storage.purge_expired(conn)
-        result = analytics.history(conn, g.owner, filters, limit=page_size, offset=(page - 1) * page_size)
+        result = analytics.history(conn, g.user_id, filters, limit=page_size, offset=(page - 1) * page_size)
     return jsonify(dict(result, page=page, page_size=page_size))
 
 
@@ -670,9 +681,9 @@ def review_detail(review_id):
             "SELECT r.review_id AS id, r.created_at, r.mode, r.context, r.frame_count, r.feedback, "
             "r.report_json, r.discipline, r.video_id, r.athlete_description, "
             "(v.video_id IS NOT NULL) AS video_available "
-            "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.owner = ? "
-            "WHERE r.review_id = ?",
-            (g.owner, review_id),
+            "FROM film_reviews r LEFT JOIN videos v ON v.video_id = r.video_id AND v.user_id = ? "
+            "WHERE r.review_id = ? AND r.user_id = ?",
+            (g.user_id, review_id, g.user_id),
         ).fetchone()
     if row is None:
         return error("Report not found.", 404)
@@ -694,9 +705,9 @@ def list_reviews():
         rows = conn.execute(
             "SELECT r.review_id AS id, r.created_at, r.mode, r.context, r.frame_count, r.feedback, "
             "r.report_json, r.discipline, r.video_id, r.athlete_description, "
-            "EXISTS (SELECT 1 FROM videos v WHERE v.video_id = r.video_id AND v.owner = ?) AS video_available "
-            "FROM film_reviews r ORDER BY r.review_id DESC LIMIT 20",
-            (g.owner,),
+            "EXISTS (SELECT 1 FROM videos v WHERE v.video_id = r.video_id AND v.user_id = ?) AS video_available "
+            "FROM film_reviews r WHERE r.user_id = ? ORDER BY r.review_id DESC LIMIT 20",
+            (g.user_id, g.user_id),
         ).fetchall()
     reviews = []
     for row in rows:

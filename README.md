@@ -272,7 +272,7 @@ decoder reads uploaded files with OpenCV, so only log in from devices you trust.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                       # 328 tests, no network, mocked Claude (real-file checks run when paths are set)
+python -m pytest                       # 371 tests, no network, mocked Claude (real-file checks run when paths are set)
 RUN_LIVE_API=1 python -m pytest tests/test_live_api.py -s   # one real API call
 ```
 
@@ -357,8 +357,11 @@ Not yet built: per-sport drills, terminology, training modes and combination lib
 - Phase 2 (core application): partly done. Sport tabs, Wrestling, and a per-sport count are in. Athlete profiles and per-sport drill libraries are not.
 - Phase 3 (AI film review): existing structured review, frame references and sport-specific prompts. Motion-aware sampling is not built.
 - Phase 4 (live camera and pose): squat and push-up counting on device, with a skeleton overlay. Calibration checks are not built, and the camera path has not been tested on a real person.
-- Phase B (multi-user foundation): design in `docs/MULTI_USER_DESIGN.md`. The database is still single-owner
-  until the migration described there is applied. Do not open the app to a second account before then.
+- Phase B (multi-user foundation): first step done. The database is at version 6: every record belongs to a
+  user, and every query is scoped to the signed-in user, with cross-account authorization tests. There is
+  no registration or password login yet, and the shared access code still acts as the first user. Do not
+  invite a second person to use the app until registration, account deletion and retiring the shared code
+  are done. See `docs/MULTI_USER_DESIGN.md` §7.
 - Phases 5 to 11: not started.
 
 ### Two modes: Review and Live tracking

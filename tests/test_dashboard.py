@@ -19,7 +19,7 @@ def synthetic_codecs_allowed(server, monkeypatch):
 def dash(conn, **kwargs):
     import analytics
 
-    return analytics.dashboard(conn, "owner", **kwargs)
+    return analytics.dashboard(conn, 1, **kwargs)
 
 
 # ---- Dashboard math from saved reports -----------------------------------------

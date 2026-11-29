@@ -7,6 +7,24 @@ keeps its rows.
 
 import analytics
 
+USER_TABLES = ("film_reviews", "videos", "drill_practice", "auth_sessions")
+
+
+def backfill_user_ids(conn):
+    """Migration 6. Every existing personal row belonged to the one operator, so it becomes user 1.
+    Raises (and so rolls the whole migration back) if any row would be left without an owner."""
+    before = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in USER_TABLES}
+    for table in USER_TABLES:
+        conn.execute(f"UPDATE {table} SET user_id = 1 WHERE user_id IS NULL")
+    for table in USER_TABLES:
+        orphans = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id IS NULL").fetchone()[0]
+        if orphans:
+            raise RuntimeError(f"{orphans} row(s) in {table} still have no owner; migration 6 rolled back.")
+        after = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        if after != before[table]:
+            raise RuntimeError(f"Row count in {table} changed during migration 6; rolled back.")
+
+
 MIGRATIONS = {
     1: [
         "ALTER TABLE film_reviews ADD COLUMN report_json TEXT",
@@ -87,6 +105,38 @@ MIGRATIONS = {
         " created_at TEXT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS idx_drill_practice_key ON drill_practice(drill_key, practiced_on)",
         analytics.backfill,
+    ],
+    6: [
+        "CREATE TABLE IF NOT EXISTS users ("
+        " id INTEGER PRIMARY KEY,"
+        " email TEXT UNIQUE,"
+        " password_hash TEXT,"
+        " is_legacy INTEGER NOT NULL DEFAULT 0,"
+        " created_at TEXT NOT NULL,"
+        " deleted_at TEXT)",
+        # The one existing operator becomes user 1. Its password is NULL until one is set, so the
+        # shared access code remains its only way in during the transition (see docs/MULTI_USER_DESIGN.md).
+        "INSERT OR IGNORE INTO users (id, email, password_hash, is_legacy, created_at) "
+        "VALUES (1, NULL, NULL, 1, datetime('now'))",
+        "CREATE TABLE IF NOT EXISTS athletes ("
+        " athlete_id INTEGER PRIMARY KEY,"
+        " user_id INTEGER NOT NULL REFERENCES users(id),"
+        " display_name TEXT NOT NULL,"
+        " experience_level TEXT,"
+        " stance TEXT,"
+        " created_at TEXT NOT NULL,"
+        " deleted_at TEXT)",
+        "INSERT INTO athletes (user_id, display_name, created_at) "
+        "SELECT 1, 'Athlete', datetime('now') WHERE NOT EXISTS (SELECT 1 FROM athletes WHERE user_id = 1)",
+        "ALTER TABLE film_reviews ADD COLUMN user_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE videos ADD COLUMN user_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE drill_practice ADD COLUMN user_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE auth_sessions ADD COLUMN user_id INTEGER REFERENCES users(id)",
+        backfill_user_ids,
+        "CREATE INDEX IF NOT EXISTS idx_film_reviews_user ON film_reviews(user_id, review_id)",
+        "CREATE INDEX IF NOT EXISTS idx_videos_user ON videos(user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_drill_practice_user ON drill_practice(user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)",
     ],
 }
 
